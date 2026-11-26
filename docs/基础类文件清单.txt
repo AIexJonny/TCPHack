@@ -1,0 +1,49 @@
+TCP Client 基础类文件清单（按功能分组，路径相对工程根目录）
+工程根：F:\TCPHack
+
+一、换手 / 鬼手
+  src/main/java/team/tcp/mod/modules/impl/player/VoidMace.java              612 行  鬼手：攻击瞬间切重锤再切回（ghostHandBegin/End）
+  src/main/java/team/tcp/mod/modules/impl/player/PacketMine.java          1446 行  静默换稿（只发 UpdateSelectedSlotC2SPacket）
+  src/main/java/team/tcp/mod/modules/impl/player/InteractTweaks.java        141 行  ghostHand() 与交互抑制
+  src/main/java/team/tcp/api/utils/player/InventoryUtil.java                220 行  找物品 / 找槽位
+  src/main/java/team/tcp/mod/modules/impl/client/AntiCheat.java             111 行  换手走法（PickSwap 等）
+  src/main/java/team/tcp/asm/accessors/IUpdateSelectedSlotC2SPacket.java     11 行  换槽包 syncId 访问器
+
+二、转头
+  src/main/java/team/tcp/core/impl/RotationManager.java                     565 行  核心：nextYaw/nextPitch、认领优先级、snapBack、lookAt
+  src/main/java/team/tcp/api/events/impl/RotationEvent.java                  67 行  模块→转向的提交入口
+  src/main/java/team/tcp/asm/mixins/MixinClientPlayerEntity.java                   应用转向（sendMovementPackets 处）
+  src/main/java/team/tcp/asm/mixins/MixinClientPlayNetworkHandler.java             发包/交互时用服务端角度
+  src/main/java/team/tcp/api/utils/combat/CombatUtil.java                   113 行  getAttackVec / lookAt 封装
+
+三、线程与事件
+  src/main/java/team/tcp/core/impl/ThreadManager.java                       125 行  线程池 + ClientService（0.2ms 忙轮询）
+  src/main/java/team/tcp/api/events/eventbus/EventBus.java                  191 行  事件总线
+  src/main/java/team/tcp/core/impl/ServerManager.java                       154 行  TPS
+  src/main/java/team/tcp/core/impl/PlayerManager.java                       115 行  目标管理
+
+四、伤害与世界读取（水晶热路径）
+  src/main/java/team/tcp/api/utils/math/DamageUtils.java                    584 行  爆炸伤害模型 + 曝光射线采样【最大热点】
+  src/main/java/team/tcp/api/utils/math/ExplosionUtil.java                   19 行  calculateDamage 入口
+  src/main/java/team/tcp/api/utils/math/PredictUtil.java                    155 行  线性外推（已加速度夹取调用点）
+  src/main/java/team/tcp/api/utils/world/BlockUtil.java                     653 行  放置方向 / clickSideFacing / 可替换判定
+  src/main/java/team/tcp/core/impl/BreakManager.java                        169 行  breakMap（主挖）+ doubleMap（副挖）
+  src/main/java/team/tcp/core/impl/HoleManager.java                         162 行  洞位缓存
+  src/main/java/team/tcp/api/utils/combat/CrystalTrace.java                 207 行  水晶决策追踪（调试）
+
+五、渲染
+  src/main/java/team/tcp/api/utils/render/SdfBatch.java                     199 行  新增：解析式抗锯齿批渲染
+  src/main/java/team/tcp/api/utils/render/Render2DUtil.java                 880 行  2D 合批 + 两级羽化（未 SDF 化）
+  src/main/java/team/tcp/api/utils/render/Render3DUtil.java                 666 行  世界空间盒子/线
+  src/main/java/team/tcp/core/impl/Render2DEvent/…（无独立文件，走事件）
+
+六、配置与调试
+  src/main/java/team/tcp/core/impl/ConfigManager.java                       812 行  本地 / 云参双来源、cfg 档案
+  src/main/java/team/tcp/api/utils/PerfMeter.java                           146 行  帧时间 / HUD 耗时 / GC 增量
+  src/main/java/team/tcp/mod/modules/impl/client/Perf.java                        性能诊断叠层
+
+七、水晶本体（对比用）
+  src/main/java/team/tcp/mod/modules/impl/combat/AutoCrystalPlus.java      2385 行  水晶 Plus
+  F:\TCPHack\other\CrystalAura.java                                     1624 行  Nami 参考实现
+  docs/水晶对比分析-Nami-vs-AutoCrystalPlus.md                                   对比结论与移植顺序
+  docs/关键基础类清单.md                                                          每项的优化点

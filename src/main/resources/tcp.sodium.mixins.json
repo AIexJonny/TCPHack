@@ -1,0 +1,14 @@
+{
+  "required": false,
+  "minVersion": "0.8",
+  "package": "team.tcp.asm.mixins.sodium",
+  "compatibilityLevel": "JAVA_21",
+  "client": [
+    "SodiumBlockOcclusionCacheMixin",
+    "SodiumBlockRendererMixin",
+    "SodiumFluidRendererImplMixin"
+  ],
+  "injectors": {
+    "defaultRequire": 1
+  }
+}

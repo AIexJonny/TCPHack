@@ -1,0 +1,2 @@
+// F:/TCPHack/tools/tests/breaker/stubs/net/minecraft/block/Blocks.java
+package net.minecraft.block;import net.minecraft.util.math.Box;public class Blocks{static Block full(float h){return new Block(h,new Box(0,0,0,1,1,1));}public static final Block AIR=new Block(0,null),OBSIDIAN=full(50),BEDROCK=full(-1),ENDER_CHEST=new Block(22,new Box(.0625,0,.0625,.9375,.875,.9375)),NETHERITE_BLOCK=full(50),CRYING_OBSIDIAN=full(50),RESPAWN_ANCHOR=full(50),ANCIENT_DEBRIS=full(50),ANVIL=full(5),ENCHANTING_TABLE=full(5);}

@@ -1,0 +1,4 @@
+把便携版 JRE / jadx / Procmon 等放到这里。
+
+此目录以只读方式挂载到沙箱内的 C:\tools。
+推荐 Eclipse Temurin 的 .zip 免安装版，解压后整个文件夹丢进来。

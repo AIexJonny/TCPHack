@@ -1,0 +1,599 @@
+// ========== ProGuard 依赖（必须在 plugins {} 之前）==========
+// ⚠️ 这里**不能**写成 plugins { id 'com.guardsquare.proguard' version '7.4.0' }。
+// 实测：该插件**根本没有发布 plugin marker** —— 下列两个仓库都返回 404：
+//   https://repo1.maven.org/maven2/com/guardsquare/proguard/com.guardsquare.proguard.gradle.plugin/
+//   https://plugins.gradle.org/m2/com/guardsquare/proguard/com.guardsquare.proguard.gradle.plugin/7.4.0/
+// 于是 plugins {} 形式必然报错（已实测）：
+//   Plugin Repositories (could not resolve plugin artifact
+//     'com.guardsquare.proguard:com.guardsquare.proguard.gradle.plugin:7.4.0')
+// 正确做法是走 buildscript classpath：proguard-gradle-7.4.0.jar 里自带插件描述符
+// （META-INF/gradle-plugins/com.guardsquare.proguard.properties），挂在 classpath 上即可拿到
+// 任务类 proguard.gradle.ProGuardTask。
+//
+// 另外：**不要 apply plugin: 'com.guardsquare.proguard'** —— 那个描述符指向的实现是
+// proguard.gradle.plugin.ProGuardPlugin（Android 专用，包里全是 android/AndroidPlugin），
+// 本项目是 Fabric 工程，套 Android 插件只会引入无关配置。只借 classpath 用任务类即可。
+buildscript {
+    repositories {
+        mavenCentral()
+    }
+    dependencies {
+        classpath 'com.guardsquare:proguard-gradle:7.4.0'
+    }
+}
+
+plugins {
+    // ⚠️ 只能用 1.9-SNAPSHOT：实测把版本钉成 '1.9.2' 会直接构建失败
+    // （"No included builds contain this plugin"）—— 1.9.2 是 Loom 的**内部版本号**
+    // （构建日志里的 "Fabric Loom: 1.9.2"），并未作为插件坐标发布到 Fabric maven。
+    // 因此这是一个**无法通过钉版本消除**的可复现性风险：上游若覆盖/下架该 SNAPSHOT，
+    // 别人克隆后可能构建失败。已知并接受，详见 docs/开发进度.md 的「重要约定与陷阱」。
+    id 'fabric-loom' version '1.9-SNAPSHOT'
+    id 'maven-publish'
+}
+
+archivesBaseName = project.archives_base_name
+version = project.mod_version
+group = project.maven_group
+
+loom {
+    accessWidenerPath = file("src/main/resources/tcp.accesswidener")
+}
+
+repositories {
+    flatDir {
+        dirs 'lib'
+    }
+}
+
+dependencies {
+    minecraft "com.mojang:minecraft:${project.minecraft_version}"
+    mappings "net.fabricmc:yarn:${project.yarn_mappings}:v2"
+    modImplementation "net.fabricmc:fabric-loader:${project.loader_version}"
+    modImplementation "net.fabricmc.fabric-api:fabric-api:${project.fabric_version}"
+    modImplementation name: 'baritone-api-fabric-1.21.1-1.11.2'
+    // ⚠️ 绝对不要移除 nether-pathfinder。它在我方源码里**零引用**，但**不是死依赖**：
+    //   baritone-api 里的 baritone/process/elytra/NetherPathfinderContext 会调用
+    //   dev.babbaj.pathfinder.NetherPathfinder，而 baritone-api jar **并不自带**该类
+    //   （已核实：jar 内只有 NetherPathfinderContext，没有 dev/babbaj/pathfinder/）。
+    //   曾经因为"全库零引用"把它删掉，结果 `runClient` **启动即崩溃**：
+    //     NoClassDefFoundError: dev/babbaj/pathfinder/NetherPathfinder
+    //       at baritone.process.elytra.NetherPathfinderContext
+    //       at baritone.BaritoneProvider.<init> -> baritone.api.BaritoneAPI.<clinit>
+    //   所以这里的判据是"**运行时**是否需要"，而不是"我方源码是否引用"。
+    //   注意：它只用于开发环境，**没有** include 进产物，生产包体积不受影响。
+    modImplementation name: 'nether-pathfinder-1.4.1'
+    modImplementation files('lib/satin-2.0.0.jar')
+    modImplementation name: 'sodium-fabric-0.6.13+mc1.21.1'
+    // —— Skija（Bullww 同款 Skia 绑定）：只给灵动岛用，全部走 lib/ 本地 jar ——
+    //   skija-shared 是纯 Java 类（275 个）；其余 4 个平台 jar 里各自只有 **1 个加载类 + 1 个原生库**
+    //   （如 io/github/humbleui/skija/windows/x64/skija.dll），所以四个平台可以同时共存，
+    //   运行时由 Skija 自己按操作系统挑。加平台就往这里再加一行。
+    //   types 是 HumbleUI 的几何类型包（RRect / Point / Rect），Skija 的绘制 API 依赖它
+    modImplementation name: 'types-0.2.0'
+    modImplementation name: 'skija-shared-0.143.17'
+    modImplementation name: 'skija-windows-x64-0.143.17'
+    // [临时·体积] 其余三平台原生库各 10~13MB，四平台全带产物 104.5MB。
+    // 恢复多平台：把下面三行 modImplementation 与 skijaLibs 里对应三行一起打开即可（lib/ 下 jar 都还在）。
+//    modImplementation name: 'skija-linux-x64-0.143.17'
+//    modImplementation name: 'skija-macos-x64-0.143.17'
+//    modImplementation name: 'skija-macos-arm64-0.143.17'
+    // 已移除 apiguardian-api：全库零引用（只是注解 API），属死依赖。
+//    include name: 'satin-2.0.0'
+//    include name: 'baritone-api-fabric-1.21.1-1.11.2'
+    include name: 'satin-2.0.0'
+    // ⚠️ Skija / types **不能** 用 include —— 它们没有 fabric.mod.json，
+    // 而 Fabric 会把 META-INF/jars/ 下的每个 jar 当 mod 解析，于是启动直接崩：
+    //   ParseMetadataException: Failed to parse version
+    // 所以改成"把类与原生库直接并进我们的 jar"（见文件末尾 mergeSkijaIntoJar 的说明）。
+}
+
+// ---------------------------------------------------------------------------
+// Skija（普通库，非 Fabric mod）通过"并入产物"的方式分发：
+//   Loom 的 include 只适用于 Fabric mod（需要 fabric.mod.json），普通库走那条路会让
+//   Fabric 误当成损坏的 mod 并在启动时报 Failed to parse version。
+//   这里在 remapJar 之后把 lib 里的 Skija 内容（含各平台原生库）原样塞进我们的 jar：
+//     - 放在 remapJar 之后 → 这些类不参与 remap（Skija 不引用 Minecraft，本来就无影响）
+//     - 跳过 META-INF（签名、module-info 都是累赘）
+//     - 同名条目以我们的为准（不覆盖已有内容）
+//   想瘦身：删掉 skijaLibs 里对应平台那一行即可。
+// ---------------------------------------------------------------------------
+def skijaLibs = files(
+        'lib/types-0.2.0.jar',
+        'lib/skija-shared-0.143.17.jar',
+        'lib/skija-windows-x64-0.143.17.jar'
+//        , 'lib/skija-linux-x64-0.143.17.jar'
+//        , 'lib/skija-macos-x64-0.143.17.jar'
+//        , 'lib/skija-macos-arm64-0.143.17.jar'
+)
+
+tasks.named('remapJar') {
+    doLast {
+        def out = archiveFile.get().asFile
+        if (!out.exists()) {
+            return
+        }
+        def entries = new java.util.LinkedHashMap()
+        def zip = new java.util.zip.ZipFile(out)
+        zip.entries().each { e ->
+            if (e.isDirectory()) {
+                return
+            }
+            // ⚠️ 先剔除历史上并进去的 Skija 条目：remapJar 有时是增量的、旧 jar 里还留着
+            // 上一轮（比如四平台）的原生库，而下面"同名不覆盖"会把这些陈旧条目保留下来 ——
+            // 表现就是"改了 skijaLibs 但产物一点没瘦"。所以这里先把 io/github/humbleui/ 全清掉，
+            // 再由 skijaLibs 重新灌入当前配置的平台。
+            if (e.name.startsWith('io/github/humbleui/')) {
+                return
+            }
+            // ⚠️ 还要清掉早期"include 内嵌 jar"时代残留在 META-INF/jars/ 下的 Skija 包：
+            //   ① 它们是纯体积（本次实测 44.39MB，占了产物一半以上）；
+            //   ② 更要命的是 Fabric 会把 META-INF/jars/ 下每个 jar 当 mod 解析，
+            //      没有 fabric.mod.json 的普通库会直接让游戏启动崩溃（Failed to parse version）。
+            if (e.name.startsWith('META-INF/jars/') && (e.name.contains('skija') || e.name.contains('types'))) {
+                return
+            }
+            entries[e.name] = zip.getInputStream(e).bytes
+        }
+        zip.close()
+
+        int added = 0
+        int flattened = 0
+        skijaLibs.each { f ->
+            def src = new java.util.zip.ZipFile(f)
+            src.entries().each { e ->
+                if (e.isDirectory()) {
+                    return
+                }
+                def n = e.name
+                // Skija 是 **multi-release jar**（META-INF/versions/9/...）：
+                // JDK9+ 才有的实现放在那里，根目录那份是给 JDK8 的旧实现 ——
+                // 旧实现要用 sun.misc.Cleaner，而 Java 9 起已删除，于是就出现
+                //   NoClassDefFoundError: sun.misc.Cleaner
+                // 我们不能依赖清单里的 Multi-Release 标记（那是原 jar 的），
+                // 所以把 versions/N 下的类**摊平到根路径并覆盖**同名旧实现。
+                if (n.startsWith('META-INF/versions/')) {
+                    def rest = n.substring('META-INF/versions/'.length())
+                    int slash = rest.indexOf('/')
+                    if (slash < 0) {
+                        return
+                    }
+                    def target = rest.substring(slash + 1)
+                    if (target == 'module-info.class' || target.endsWith('/module-info.class')) {
+                        return
+                    }
+                    entries[target] = src.getInputStream(e).bytes
+                    flattened++
+                    return
+                }
+                if (n.startsWith('META-INF/')) {
+                    // 只保留服务注册（native 加载器等可能用到），签名与 module-info 一律不要
+                    if (n.startsWith('META-INF/services/') && !entries.containsKey(n)) {
+                        entries[n] = src.getInputStream(e).bytes
+                        added++
+                    }
+                    return
+                }
+                if (entries.containsKey(n)) {
+                    return
+                }
+                entries[n] = src.getInputStream(e).bytes
+                added++
+            }
+            src.close()
+        }
+
+        def tmp = new File(out.parentFile, out.name + '.tmp')
+        def zos = new java.util.zip.ZipOutputStream(new FileOutputStream(tmp))
+        // ⚠️ 必须显式指定压缩：默认构造出来的 ZipEntry 如果不带压缩信息，
+        // 写出来的条目会以 STORED（不压缩）落盘 —— 17MB 的类会涨到 ~60MB，
+        // 原生库也不压缩（Windows 12.3MB vs 源 jar 里 10.1MB）。
+        zos.setMethod(java.util.zip.ZipOutputStream.DEFLATED)
+        zos.setLevel(java.util.zip.Deflater.BEST_COMPRESSION)
+        entries.each { n, b ->
+            zos.putNextEntry(new java.util.zip.ZipEntry(n))
+            zos.write(b)
+            zos.closeEntry()
+        }
+        zos.close()
+        out.delete()
+        if (!tmp.renameTo(out)) {
+            throw new GradleException('Skija 合并失败：无法重命名临时 jar')
+        }
+        println "[skija] merged " + added + " entries (+ " + flattened + " multi-release classes flattened) into " + out.name
+    }
+}
+
+processResources {
+    inputs.property "version", project.version
+
+    filesMatching("fabric.mod.json") {
+        expand "version": project.version
+    }
+}
+
+tasks.withType(JavaCompile).configureEach {
+    it.options.release = 21
+    // 源码内含中文（注释与字面量），必须显式声明 UTF-8：
+    // 否则会跟随机器默认字符集（Windows 上常为 GBK），换台机器就出现乱码。
+    it.options.encoding = "UTF-8"
+    options.compilerArgs << "-Xmaxerrs" << "2048"
+}
+
+java {
+    sourceCompatibility = JavaVersion.VERSION_21
+    targetCompatibility = JavaVersion.VERSION_21
+}
+
+publishing {
+    publications {
+        mavenJava(MavenPublication) {
+            from components.java
+        }
+    }
+
+    repositories {
+    }
+}
+
+// ============================================================================
+//  共享工具：定位 intermediary 命名空间的 Minecraft jar
+// ============================================================================
+/**
+ * 在 Loom 缓存里找与当前 yarn mappings 匹配的 intermediary 版 Minecraft jar。
+ * 目录形如：
+ *   ~/.gradle/caches/fabric-loom/minecraftMaven/net/minecraft/
+ *     minecraft-merged-intermediary/1.21.1-net.fabricmc.yarn.1_21_1.1.21.1+build.2-v2/…jar
+ *
+ * 为什么两个混淆消费者都需要它：
+ *   remapJar 的产物是 **intermediary** 命名空间（net.minecraft.class_310 这类），
+ *   而 configurations.compileClasspath 挂的是 **named**（yarn）版 MC。
+ *   任何依赖「继承 / 覆盖关系」的分析一旦拿到错命名空间就会**静默失效**：
+ *     - ProGuard 判定不出 override，会把覆盖 MC 方法的成员当普通方法改名
+ *       → 改名后 MC 调用的还是它自己那份，我们的逻辑再也不执行，且不报错；
+ *     - Jar Obfuscator V2 算栈帧时直接 ClassNotFoundException: net.minecraft.class_1657。
+ *   所以两个消费者统一喂 intermediary 版。
+ */
+def findIntermediaryMinecraftJar = {
+    def root = new File(gradle.gradleUserHomeDir,
+            'caches/fabric-loom/minecraftMaven/net/minecraft/minecraft-merged-intermediary')
+    if (!root.isDirectory()) {
+        return null
+    }
+    def found = []
+    root.eachDir { versionDir ->
+        if (versionDir.name.contains(project.yarn_mappings)) {
+            versionDir.eachFile { f ->
+                if (f.name.endsWith('.jar')) {
+                    found << f
+                }
+            }
+        }
+    }
+    return found ? found.max { it.length() } : null
+}
+
+/**
+ * ProGuard 的 -libraryjars 集合：compileClasspath 原样保留，**追加** intermediary MC。
+ *
+ * 为什么是"追加"而不是"把 named MC 换掉"：
+ *   compileClasspath 里除了 named 版 MC，还有 fabric-loader / fabric-api / satin /
+ *   baritone / sodium 等**本来就是 intermediary** 的 mod jar —— 那些是程序 jar 的真实
+ *   依赖，一个都不能少。多留下的 named MC 只是一批没有任何程序类引用的库类
+ *   （类名 net.minecraft.MinecraftClient 与 net.minecraft.class_310 完全不同名，
+ *   不会产生歧义），留着零成本。
+ *
+ * 用 files(Closure) 而不是直接求值：闭包在**执行期**才展开，
+ * 保证 Loom 已经把 jar 下载进缓存（配置期展开会在首次构建时找不到文件）。
+ */
+def proguardLibraryJars = files({
+    def jars = new ArrayList(configurations.compileClasspath.files)
+    def intermediary = findIntermediaryMinecraftJar()
+    if (intermediary == null) {
+        // ⚠️ 这里**必须**失败，不能降级继续。
+        // 缺了 intermediary MC，ProGuard 就解析不出"我们的哪个方法覆盖了 Minecraft 的方法"，
+        // 会把覆盖方法当普通方法改名 —— 产物**能构建成功、能启动，但逻辑静默失效**，
+        // 而且开发环境完全复现不出来。宁可构建失败，也不要出一个悄悄坏掉的包。
+        throw new GradleException(
+                "obfuscateJar 需要 intermediary 版 Minecraft 作为 -libraryjars，但没找到。\n" +
+                "  yarn_mappings = ${project.yarn_mappings}\n" +
+                "  查找目录     = ${gradle.gradleUserHomeDir}/caches/fabric-loom/minecraftMaven/" +
+                "net/minecraft/minecraft-merged-intermediary\n" +
+                "先跑一次 `gradlew remapJar`（或 `gradlew build`）让 Loom 生成缓存后重试。")
+    }
+    if (!jars.contains(intermediary)) {
+        jars.add(intermediary)
+    }
+    return jars
+})
+
+// ========== ProGuard 混淆任务 ==========
+// 用法：.\gradlew obfuscateJar
+// 产物：build/libs/<archives_base_name>-<mod_version>-obfuscated.jar
+//
+// 两个必须知道的点：
+//   1. 任务类是 proguard.gradle.ProGuardTask（7.4.0 的实际包名），**不是**
+//      com.guardsquare.proguard.gradle.ProGuardTask —— 后者会让 Gradle 找不到类。
+//   2. 混淆规则文件 proguard-rules.pro 必须存在于项目根目录，否则本任务在**执行期**报错
+//      （配置期不报，所以 `gradlew build` 不受影响）。
+//      Minecraft / Fabric 的类不要 -keep 错：入口点与 Mixin 目标类被改名会直接崩客户端。
+tasks.register('obfuscateJar', proguard.gradle.ProGuardTask) {
+    configuration file('proguard-rules.pro')
+
+    // 输入：remapJar 生成的 JAR
+    injars tasks.named('remapJar')
+
+    // 输出：混淆后的 JAR
+    outjars file("${project.layout.buildDirectory.get().asFile}/libs/${project.archives_base_name}-${project.mod_version}-obfuscated.jar")
+
+    // 库依赖：compileClasspath（fabric / mod 依赖） + intermediary 版 MC
+    // 必须含 intermediary MC，否则 ProGuard 解析不出 override 关系（见文件前述说明）
+    libraryjars proguardLibraryJars
+
+    dependsOn tasks.named('remapJar')
+}
+
+// ============================================================================
+//  Jar Obfuscator V2（增强保护层）
+//  用法：.\gradlew obfuscateJarV2
+//  产物：build/libs/<archives_base_name>-<mod_version>-protected.jar
+//
+//  两层分工（不要合并成一层）：
+//    ProGuard        → 改类名（并产出 build/proguard.map 供线上崩溃还原）
+//    Jar Obfuscator  → 做 ProGuard 做不到的：字符串加密 / 数字异或 / 花指令
+//  为什么不让 V2 也改名，见 jar-obfuscator-config.yaml 的「为什么关掉 V2 的改名」。
+//
+//  ⚠️ 工具要求「当前工作目录」下有个 jar-obf-lib 目录放依赖 jar，
+//     它算 ASM 栈帧时要靠这些 jar 解析外部类型。**必须是 intermediary 命名空间的
+//     Minecraft**（因为 remapJar 的产物就是 intermediary 的）——
+//     实测喂 named 版或干脆不喂，会直接崩在
+//       ClassNotFoundException: net.minecraft.class_1657
+//         at CustomClassWriter.getCommonSuperClass
+//     所以下面 prepareJarObfLib 会自动从 Loom 缓存里找对应 mappings 的
+//     minecraft-merged-intermediary-*.jar，连同 compileClasspath 一起拷进去，
+//     不需要手工准备（也不需要把 30MB 的 MC jar 提交进仓库）。
+// ============================================================================
+def jarObfTool = file('jar-obfuscator-2.0.1.jar')
+def jarObfConfig = file('jar-obfuscator-config.yaml')
+def jarObfWorkDir = layout.buildDirectory.dir('jar-obf').get().asFile
+def jarObfLibDir = new File(jarObfWorkDir, 'jar-obf-lib')
+def jarObfInput = new File(jarObfWorkDir, 'input.jar')
+def jarObfRawOutput = new File(jarObfWorkDir, 'input_obf.jar')
+// 打过「Mixin 花指令补丁」的 V2 产物，作为常量池重建的输入（见 privatizeMixinJunk）
+def jarObfPatched = new File(jarObfWorkDir, 'input_obf_patched.jar')
+// 常量池重建的输出：**中间产物**，留在 build/jar-obf/ 里，不直接交付。
+// 历史坑（评审报告 R-03）：它曾经被直接写成 libs/-protected.jar，于是「最后加固」那道工序
+// 的产物被架空 —— 验证清单、归档、分发全都指向没有拆密钥的半成品。
+def jarObfPoolRebuilt = new File(jarObfWorkDir, 'pool-rebuilt.jar')
+// **唯一交付物**：常量池重建 → 最后加固（拆 AES 密钥 / 打乱条目）之后的成品。
+def jarObfFinal = layout.buildDirectory
+        .file("libs/${project.archives_base_name}-${project.mod_version}-protected.jar").get().asFile
+
+// findIntermediaryMinecraftJar 定义在文件上方的「共享工具」一节，两个混淆任务共用。
+
+tasks.register('prepareJarObfLib') {
+    description = '为 Jar Obfuscator V2 准备 jar-obf-lib 依赖目录（自动从 Loom 缓存取 intermediary MC）'
+    outputs.dir(jarObfLibDir)
+    doLast {
+        jarObfLibDir.mkdirs()
+        // 先清空，避免旧版本 jar 残留导致解析到错误的类
+        jarObfLibDir.listFiles()?.each { if (it.name.endsWith('.jar')) { it.delete() } }
+
+        def intermediary = findIntermediaryMinecraftJar()
+        if (intermediary == null) {
+            throw new GradleException(
+                    "找不到 intermediary 版 Minecraft jar（yarn_mappings=${project.yarn_mappings}）。\n" +
+                    "先跑一次 `gradlew build` 让 Loom 生成缓存；\n" +
+                    "或手工把依赖 jar 放进 ${jarObfLibDir}（必须含 intermediary 版 MC）。")
+        }
+        copy { from intermediary; into jarObfLibDir }
+        logger.lifecycle("  intermediary MC: ${intermediary.name} (${(intermediary.length() / 1048576).intValue()} MB)")
+
+        // compileClasspath 里的依赖（fabric-loader / fabric-api / baritone / satin…）。
+        // 排除 named 版 MC jar：命名空间与程序 jar 不符，喂进去没用还可能干扰解析。
+        int copied = 0
+        configurations.compileClasspath.files.each { f ->
+            if (f.name.startsWith('minecraft-merged') && !f.name.contains('intermediary')) {
+                return
+            }
+            copy { from f; into jarObfLibDir }
+            copied++
+        }
+        logger.lifecycle("  依赖 jar: ${copied} 个 -> ${jarObfLibDir}")
+    }
+}
+
+tasks.register('runJarObfuscatorV2', Exec) {
+    description = '在 ProGuard 产物上执行 Jar Obfuscator V2'
+    group = 'build'
+    dependsOn tasks.named('obfuscateJar'), tasks.named('prepareJarObfLib')
+
+    workingDir = jarObfWorkDir
+    inputs.file(jarObfTool)
+    inputs.file(jarObfConfig)
+    inputs.file(layout.buildDirectory.file(
+            "libs/${project.archives_base_name}-${project.mod_version}-obfuscated.jar"))
+    outputs.file(jarObfRawOutput)
+
+    doFirst {
+        if (!jarObfTool.isFile()) {
+            throw new GradleException("缺少 ${jarObfTool.name}（应放在项目根目录）")
+        }
+        jarObfWorkDir.mkdirs()
+        // 工具的输出名固定是 "<输入名>_obf.jar"，所以输入固定叫 input.jar，
+        // 免得版本号一变就要改脚本。
+        copy { from layout.buildDirectory.file(
+                "libs/${project.archives_base_name}-${project.mod_version}-obfuscated.jar"); into jarObfWorkDir; rename { 'input.jar' } }
+        jarObfRawOutput.delete()
+    }
+
+    commandLine "${System.getProperty('java.home')}/bin/java", '-jar', jarObfTool.absolutePath,
+            '-j', 'input.jar', '-c', jarObfConfig.absolutePath
+}
+
+// ---------------------------------------------------------------------------
+//  第四道：最后加固（tools/obf-patch/ProtectedJarHardener.java）
+//
+//  ① P0 —— 拆散字符串加密的 AES 密钥常量。
+//     V2 的解密器类里**明文**躺着 stringAesKey，反编译那一个类就能解出全 jar 的字符串。
+//     这里把 ldc "密钥" 改写成三次 append 拼接，运行时结果逐字节相同。
+//     ⚠️ 它必须用 ClassWriter.COMPUTE_MAXS —— 加指令不重算 maxStack 会
+//        引发 VerifyError: Operand stack overflow，解密器一加载就废（实测被审计器拦下过）。
+//  ② 打乱 jar 内条目顺序。本项目是在开源项目上改的，顺序与原版一致的话，
+//     别人逐条对比就能定位改动点；打乱后这个零成本指纹消失（MANIFEST 仍保持第一）。
+// ---------------------------------------------------------------------------
+tasks.register('hardenProtectedJar', Exec) {
+    description = '最后加固：拆散 AES 密钥常量 + 打乱条目顺序（这一步的输出才是交付物）'
+    group = 'build'
+    dependsOn tasks.named('poolRebuildProtectedJar')
+
+    inputs.file(jarObfPoolRebuilt)
+    inputs.file(jarObfConfig)
+    inputs.file(file('tools/obf-patch/ProtectedJarHardener.java'))
+    outputs.file(jarObfFinal)
+
+    doFirst {
+        def asmJar = configurations.compileClasspath.files.find { it.name.startsWith('asm-') }
+        if (asmJar == null) {
+            throw new GradleException("编译 classpath 里找不到 asm-*.jar，ProtectedJarHardener 需要它")
+        }
+        if (!jarObfPoolRebuilt.isFile()) {
+            throw new GradleException("上游没有产出 ${jarObfPoolRebuilt}")
+        }
+        // stringAesKey 直接从 V2 配置里读，避免两处写死导致不一致
+        def aesKey = null
+        jarObfConfig.eachLine { line ->
+            def m = line =~ /^\s*stringAesKey\s*:\s*['"]?([^'"\s]+)['"]?\s*$/
+            if (m.matches()) {
+                aesKey = m.group(1)
+            }
+        }
+        if (aesKey == null) {
+            throw new GradleException("在 ${jarObfConfig.name} 里找不到 stringAesKey")
+        }
+        jarObfFinal.delete()
+        commandLine "${System.getProperty('java.home')}/bin/java",
+                '-cp', asmJar.absolutePath,
+                file('tools/obf-patch/ProtectedJarHardener.java').absolutePath,
+                jarObfPoolRebuilt.absolutePath,
+                jarObfFinal.absolutePath,
+                aesKey
+    }
+}
+
+tasks.register('obfuscateJarV2') {
+    // 交付物 = 「最后加固」之后的 -protected.jar（见评审报告 R-03）。中间产物一律待在 build/jar-obf/。
+    description = '正式版产物：ProGuard 改名 + Jar Obfuscator V2 加密 + 常量池重建 + 最后加固（拆密钥 / 打乱条目）'
+    group = 'build'
+    dependsOn tasks.named('hardenProtectedJar')
+    doLast {
+        if (!jarObfFinal.isFile()) {
+            throw new GradleException("没有产出 ${jarObfFinal}")
+        }
+        // 历史遗留名：曾经把加固产物写成 -hardened.jar。留着会让人以为有两个成品，
+        // 而其中一个（-protected.jar）其实是加固前的半成品 —— 这正是 R-03 的成因。
+        def legacy = layout.buildDirectory
+                .file("libs/${project.archives_base_name}-${project.mod_version}-hardened.jar").get().asFile
+        if (legacy.isFile() && legacy.delete()) {
+            logger.lifecycle("  已删除历史遗留产物: ${legacy.name}")
+        }
+        logger.lifecycle("  ★ 正式版交付物: ${jarObfFinal} " +
+                "(${String.format('%,d', jarObfFinal.length())} B)")
+        logger.lifecycle("  中间产物: ${jarObfPoolRebuilt} " +
+                "(${String.format('%,d', jarObfPoolRebuilt.length())} B)")
+    }
+}
+
+// ---------------------------------------------------------------------------
+//  第二道半：修掉 V2 花指令与 Mixin 的冲突（tools/obf-patch/MixinJunkFixer.java）
+//
+//  ⚠️ 这道工序是**必须**的，删掉就会启动崩溃：
+//  Jar Obfuscator V2 的 enableJunk 会往类里**新增**垃圾方法，而且是 public static。
+//  Mixin 有硬性规定 —— mixin 类里不允许出现非 private 的 static 方法
+//  （MixinApplicatorStandard.checkMethodVisibility），于是刚进游戏就炸：
+//      InvalidMixinException: Mixin tcp.mixins.json:mixins.MixinMain contains
+//          non-private static method JYIgZ10K()V
+//
+//  为什么不能靠配置绕开：classBlackRegexList 里**已经有** team/tcp/asm/.*，
+//  但实测花指令照样插了进去 —— 黑名单只被"生成改名映射"那一步读取，
+//  StringTransformer / XORTransformer / JunkCodeTransformer 都不看它。
+//
+//  本工序把「V2 处理前不存在、处理后出现」的 static 非 private 方法改成 private static。
+//  Mixin 的判定是 isStatic && !isPrivate，改成 private 就放行；
+//  而花指令方法是 V2 在**同一个类内部**插入并调用的，private 不影响类内调用。
+//  用"和 V2 输入对比"来判定，而不是猜方法名，所以**只动新增的方法**，原有方法一律不碰。
+// ---------------------------------------------------------------------------
+tasks.register('privatizeMixinJunk', Exec) {
+    description = '把 V2 花指令在 mixin 类里新增的 static 非 private 方法改成 private'
+    group = 'build'
+    dependsOn tasks.named('runJarObfuscatorV2')
+
+    inputs.file(jarObfInput)
+    inputs.file(jarObfRawOutput)
+    inputs.file(file('tools/obf-patch/MixinJunkFixer.java'))
+    outputs.file(jarObfPatched)
+
+    doFirst {
+        // 和 poolRebuildProtectedJar 同理：asm jar 必须在执行期解析，
+        // 配置期碰 compileClasspath 会触发 Loom 的延迟配置失败。
+        def asmJar = configurations.compileClasspath.files.find { it.name.startsWith('asm-') }
+        if (asmJar == null) {
+            throw new GradleException("编译 classpath 里找不到 asm-*.jar，MixinJunkFixer 需要它")
+        }
+        if (!jarObfRawOutput.isFile()) {
+            throw new GradleException("上游没有产出 ${jarObfRawOutput}，见 Jar Obfuscator V2 的日志")
+        }
+        jarObfPatched.delete()
+
+        commandLine "${System.getProperty('java.home')}/bin/java",
+                '-cp', asmJar.absolutePath,
+                file('tools/obf-patch/MixinJunkFixer.java').absolutePath,
+                jarObfInput.absolutePath,
+                jarObfRawOutput.absolutePath,
+                jarObfPatched.absolutePath
+    }
+}
+
+// ---------------------------------------------------------------------------
+//  第三道：常量池重建（tools/pool-rebuild/PoolRebuild.java）
+//
+//  为什么必须有这一道：Jar Obfuscator V2 用 ASM 的 copy-pool 写出器，
+//  加密字符串后**原明文仍作为"孤儿常量"留在常量池里**（无指令引用但 strings 能读到），
+//  域名/令牌/密钥/提示文案全都能被直接抓出来 —— 缺口就在这里。
+//  本工具用 `new ClassWriter(0)`（不传 reader）从零构建常量池，只写被引用到的常量。
+//
+//  ⚠️ 走过的弯路：先用 ProGuard（-dontobfuscate/-dontshrink/-dontoptimize）重写一遍
+//     **无效** —— 实测它输出的每个 class 与输入**逐字节相同**（只改了压缩率），
+//     同样保留未引用常量。所以这里自己用 ASM 做，不再依赖 ProGuard。
+// ---------------------------------------------------------------------------
+tasks.register('poolRebuildProtectedJar', Exec) {
+    description = '重建常量池，清掉 V2 残留的孤儿明文常量'
+    group = 'build'
+    dependsOn tasks.named('privatizeMixinJunk')
+
+    inputs.file(jarObfPatched)
+    inputs.file(file('tools/pool-rebuild/PoolRebuild.java'))
+    outputs.file(jarObfPoolRebuilt)
+
+    // ⚠️ asm jar 的解析必须放在执行期（doFirst）里做：
+    // 在配置期碰 configurations.compileClasspath 会立刻解析依赖，
+    // 进而触发 Loom 的 minecraftJarConfiguration 延迟配置 → 评估期直接失败
+    // （实测报 "Failed to calculate the value of extension 'loom' property 'minecraftJarConfiguration'"）。
+    doFirst {
+        def asmJar = configurations.compileClasspath.files.find { it.name.startsWith('asm-') }
+        if (asmJar == null) {
+            throw new GradleException("编译 classpath 里找不到 asm-*.jar，PoolRebuild 需要它")
+        }
+        if (!jarObfPatched.isFile()) {
+            throw new GradleException("上游没有产出 ${jarObfPatched}，见 privatizeMixinJunk 的日志")
+        }
+        jarObfPoolRebuilt.parentFile.mkdirs()
+
+        // 单文件源码启动（Java 11+）：直接跑 .java，无需先编译
+        commandLine "${System.getProperty('java.home')}/bin/java",
+                '-cp', asmJar.absolutePath,
+                file('tools/pool-rebuild/PoolRebuild.java').absolutePath,
+                jarObfPatched.absolutePath,
+                jarObfPoolRebuilt.absolutePath
+    }
+}

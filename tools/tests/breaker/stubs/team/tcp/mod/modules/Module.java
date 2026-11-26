@@ -1,0 +1,2 @@
+// F:/TCPHack/tools/tests/breaker/stubs/team/tcp/mod/modules/Module.java
+package team.tcp.mod.modules;public class Module{public static harness.Client mc=new harness.Client();public enum Category{Combat}public Module(String n,Category c){}public <T>T add(T s){return s;}public void setChinese(String s){}public boolean isOn(){return false;}public boolean isOff(){return !isOn();}public static boolean nullCheck(){return mc.player==null||mc.world==null;}}

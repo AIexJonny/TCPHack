@@ -1,0 +1,11 @@
+# ClickGUI 预览用的中文分类名（脚本保持纯 ASCII，中文放这里）
+Combat=战斗
+Movement=移动
+Player=玩家
+World=世界
+Render=渲染
+Exploit=利用
+Misc=杂项
+Client=客户端
+title=TCP Client
+subtitle=按当前配置配色渲染（离线预览，不是游戏截图）

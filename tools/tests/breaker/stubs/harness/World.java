@@ -1,0 +1,2 @@
+// F:/TCPHack/tools/tests/breaker/stubs/harness/World.java
+package harness;import java.util.*;import net.minecraft.block.*;import net.minecraft.util.math.*;public class World{public Map<BlockPos,Block> blocks=new HashMap<>();public BlockState getBlockState(BlockPos p){return new BlockState(blocks.getOrDefault(p,Blocks.AIR));}public boolean isAir(BlockPos p){return getBlockState(p).b==Blocks.AIR;}public void put(int x,int y,int z,Block b){blocks.put(new BlockPos(x,y,z),b);}}

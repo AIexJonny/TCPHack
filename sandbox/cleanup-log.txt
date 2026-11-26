@@ -1,0 +1,11 @@
+﻿=== CLEANUP START ===
+19:32:24  free before = 20.35 GB
+19:32:24  step 1/3: takeown (this is the slow part)
+19:32:25  takeown finished. last line: 错误: 帐户名与安全标识间无任何映射完成。
+19:32:25  step 2/3: icacls grant Administrators:F
+19:48:59  icacls finished. last line: 已成功处理 156167 个文件; 处理 285 个文件时失败
+19:48:59  step 3/3: removing tree
+19:51:38  Windows.old still exists = False
+19:51:39  free after = 32.12 GB
+19:51:39  reclaimed = 11.77 GB
+19:51:39  CLEANUP DONE

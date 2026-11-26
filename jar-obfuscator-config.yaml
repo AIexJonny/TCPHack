@@ -1,0 +1,224 @@
+# ============================================================================
+#  TCP Client —— Jar Obfuscator V2 配置（增强保护层）
+#  用法：.\gradlew obfuscateJarV2
+#  工具：jar-obfuscator-2.0.1.jar（me.n1ar4.jar.obfuscator，jar-analyzer / 4ra1n）
+#  产物：build/libs/tcp-<版本>-protected.jar
+#
+#  这一层跑在 **ProGuard 产物之上**（ProGuard 负责改类名并产出 proguard.map），
+#  V2 只负责 ProGuard 做不到的事：**字符串加密 / 数字异或 / 花指令 / 参数名**。
+#  为什么要分两层，见下面「为什么关掉 V2 的改名」一节。
+# ============================================================================
+
+logLevel: info
+
+# ASM 的 COMPUTE FRAMES/MAX 自动计算。
+# 若报 "TYPE * NOT PRESENT" 之类的帧计算错误，把它改成 false 再试。
+asmAutoCompute: true
+
+# 本项目不是 Spring Boot / war 工程
+useSpringBoot: false
+useWebWar: false
+
+# 改名时用的字符集（本配置下类/方法/字段名都不改，留着只为兜底）
+obfuscateChars:
+- "i"
+- "l"
+- "L"
+- "1"
+- "I"
+
+
+# ============================================================================
+#  保护名单：这些类**不改名**（⚠️ 实测：只挡改名，**不挡**字符串/XOR/花指令）
+# ============================================================================
+#  实测结论（反编译 2.0.1 的 Transformer 得到的，不是猜）：
+#    StringTransformer / StringArrayTransformer / XORTransformer /
+#    JunkCodeTransformer / ParameterTransformer **全都不读** classBlackList，
+#    只有生成改名映射的那一步（Runner 里 genNewName 附近）会查它。
+#  所以黑名单的实际作用是「这些类的类名/方法名/字段名保持原样」，
+#  类**里面**的字符串照样会被加密、照样插花指令。
+#  这一点对本项目是够用的：Mixin 真正怕的是**注解值**（@Inject(method=...) /
+#  @At(target=...) 是注解字符串，不是方法体里的 ldc），实测这些注解串在产物里
+#  仍然是**明文且完整**（`Lnet/minecraft/class_` 出现 35 次、`render`、`method_` 都在），
+#  方法体里被加密的字符串运行时能正常解回来，所以 Mixin 不受影响。
+classBlackList:
+# fabric.mod.json 的入口点（"main": ["team.tcp.tcp"]），改名即加载不到
+- "team.tcp.tcp"
+
+# 注意：这里的类名匹配用 **斜杠**（java/lang/String 形式），不是点号
+classBlackRegexList:
+# Mixin + Accessor：tcp.mixins.json 里写的是**字符串类名**，改名 = 启动即崩；
+# @Shadow 的字段/方法要与 Minecraft 成员同名对应，改名后挂不上目标。
+- "team/tcp/asm/.*"
+# ⚠️ 原在此处的 "team/tcp/api/events/.*" 已删除（本轮"加强"，扩大覆盖率）。
+# 依据（已静态审计，证据可复现）：
+#   grep 'team.tcp.(api|core|mod|asm).[A-Za-z.]+"' src  →  **零命中**
+#   全项目按字符串引用类的只有三类，**全是外部类**：
+#     android.os.Build / android.os.SystemProperties / java.awt.GraphicsEnvironment（平台探测）
+#     xaero.*（Xaero 路径点桥接）
+#   事件总线反射的是**订阅者（模块）类**（EventBus.getDeclaredMethods +
+#   isAnnotationPresent(EventListener.class)），而不是事件类；事件类一律字节码直接引用。
+#   注解在 class 文件里按**描述符**记录，ProGuard 改名时会同步更新 ✓
+#   **仍须实机验证**：进游戏、开若干模块、确认事件正常投递后再发布。
+# 第三方 / 平台类，本来就不该由我们处理
+- "java/.*"
+- "javax/.*"
+- "net/minecraft/.*"
+- "net/fabricmc/.*"
+- "org/spongepowered/.*"
+- "org/lwjgl/.*"
+- "com/mojang/.*"
+- "org/apache/.*"
+- "com/google/.*"
+- "org/slf4j/.*"
+- "it/unimi/.*"
+
+# 不对这些方法名做混淆（本配置下方法名不改，留着作为兜底）
+methodBlackList:
+- "visit.*"
+- "start.*"
+- "main"
+- "<init>"
+- "<clinit>"
+- "lambda\\$.*"
+- "access\\$.*"
+- "onInitialize.*"
+- "values"
+- "valueOf"
+
+
+# ============================================================================
+#  为什么关掉 V2 的改名：命名空间盲区（和 ProGuard 那层同一个坑）
+# ============================================================================
+#  程序 jar 里 Minecraft 的名字已经是 intermediary（net.minecraft.class_1234 /
+#  method_5678），jar 里**不含 Minecraft 本体**，所以 V2 无法判断"我们这个方法是
+#  在覆盖 Minecraft 的方法"。一旦 enableMethodName 打开，
+#    FakePlayerEntity.method_1234(float) 这类覆盖方法会被改名
+#    → Minecraft 调用的还是它自己那份 → 我们的逻辑静默失效（不报错）。
+#  本项目这种"继承 MC 类 / 实现 Fabric 接口"的类很多，无法用 methodBlackList 穷举，
+#  所以方法名与字段名一律不改。
+#
+#  类名同理：ProGuard 那一层已经改过了，而且只有它产出 build/proguard.map。
+#  若让 V2 再改一次，出线上崩溃时**没有任何映射文件能还原**，得不偿失。
+#
+#  想拿到"成员名也混淆"的更强保护，正确做法是把混淆整条挪到 remapJar 之前
+#  （在 named 命名空间里混淆），见 proguard-rules.pro 第七节。
+enableClassName: false
+enablePackageName: false
+enableMethodName: false
+enableFieldName: false
+# 参数名只影响调试信息（LocalVariableTable），不动类结构，安全且能少泄露点意图
+enableParamName: true
+# 数字异或混淆：把 int 常量变成异或表达式
+enableXOR: true
+
+
+# ============================================================================
+#  字符串加密：这一层的主要收益
+# ============================================================================
+#  本项目字符串里泄露的东西很多：授权令牌、更新/授权服地址、模块名与设置名、
+#  指令名、提示文案……ProGuard 那一层**完全没碰字符串**，这里是真正的增强点。
+#
+#  加密后运行时才解密，所以下面这些依赖"字符串原文"的逻辑都不受影响：
+#    * ConfigManager 按设置名/模块名读写配置文件（解密后仍是原文）
+#    * TranslationDict 的词表键
+#    * XaeroWaypointBridge 的 Class.forName("xaero...")
+enableEncryptString: true
+# AES KEY：**必须 16 位且不含中文**
+stringAesKey: Tcp9Xq2LmZ4Wv7Bn
+
+# 进阶字符串混淆：把字符串藏进一个伪装成第三方库的解密类里
+#
+# ⛔ 已关闭（本轮实机崩溃，别再打开）：
+#   这一项会在**每个用到字符串的类**里注入一个静态数组字段
+#   （实测形如 private static java.util.ArrayList<String> GIiIiLA），
+#   密文按索引存进去，使用点变成 GIiIiLA.get(N)。数组在该类的 <clinit> 里填充。
+#
+#   问题出在 **Mixin 合批**：mixin 类的方法会被复制进目标类，
+#   于是对 GIiIiLA 的引用变成了「目标类的 GIiIiLA」。而 MixinMain 用 @Redirect
+#   挂在 net.minecraft.client.main.Main.<clinit> 上 —— 处理函数在第 56 行就被调用，
+#   **早于**合并进来的数组初始化代码，直接 NPE：
+#       NullPointerException: "net.minecraft.client.main.Main.GIiIiLA" is null
+#           at Main.redirect$cea000$tcp$hookStaticInit
+#           at Main.<clinit>(Main.java:56)
+#   只要 mixin 参与目标类的 <clinit>，「静态数组 + 索引」这套就必然踩空。
+#
+#   enableEncryptString 不受影响也不受影响：它在**每个使用点**内联成
+#   ldc "密文" + StringDecrypt.decrypt(...)，没有跨 <clinit> 的时序依赖。
+#   所以关掉这一项只损失"数组间接寻址"这点强度，字符串本身照旧是 AES 密文。
+enableAdvanceString: false
+advanceStringName: GIiIiLA
+# 下面三个名字是"伪装"用的，选的是看起来像 Apache Commons 的类/方法名，
+# 目的是让反编译者误以为是普通库调用。
+# ⚠️ 副作用：如果玩家的 modpack 里别的 mod 真的提供了**同名类**，Fabric 的类加载
+#    会撞名（先加载的赢），我们的解密函数就可能被替换 → 所有字符串变乱码。
+#    这三个名字默认都不是真实存在的类，风险低；若线上出现"字符串全乱"的现象，
+#    第一件事就是把它们改成更独一无二的名字。
+decryptClassName: org.apache.commons.collections.list.AbstractHashMap
+decryptMethodName: newMap
+decryptKeyName: LiLiLLLiiiLLiiLLi
+
+
+# ============================================================================
+#  其余开关
+# ============================================================================
+# 隐藏方法/字段：实测只被 MethodNameVisitor / FieldNameVisitor 读取，
+# 也就是**只在本配置关掉的名字混淆模式下不生效**，所以置 false 免得误解。
+enableHideMethod: false
+enableHideField: false
+
+# 删除编译信息（行号 / 源文件名）：会让线上崩溃栈变成 Unknown Source。
+# 本项目还在密集实测阶段，先用 proguard.map 定位到类与方法更有价值，故关闭。
+# 等版本稳定、想进一步减少信息泄露时再改 true。
+# 已开启（本轮"加强"）：删掉行号与源文件名后，反编译产物是 Unknown Source 且结构信息大幅减少。
+# ⚠️ 代价：线上崩溃栈无法定位到行。**处置：出问题时用 build/proguard.map 定位类与方法，
+#    并保留一份不开此项的"内部版本"供自己排查。**
+enableDeleteCompileInfo: true
+
+# 花指令：插入无效跳转/垃圾指令抬高反编译难度。
+# 级别 1~5，>=3 会生成垃圾方法；maxJunkOneClass 是单类上限。
+#
+# ⚠️⚠️ 与 Mixin 的硬冲突（已踩，启动即崩，务必看这段再调级别）：
+#   花指令会在类里**新增方法**，且新增出来的是 public static；而 Mixin 规定
+#   mixin 类里**不允许有非 private 的 static 方法**
+#   （MixinApplicatorStandard.checkMethodVisibility），一进游戏就炸：
+#       InvalidMixinException: Mixin tcp.mixins.json:mixins.MixinMain contains
+#           non-private static method JYIgZ10K()V
+#   **黑名单挡不住**：classBlackRegexList 里已经有 team/tcp/asm/.*，
+#   但 JunkCodeTransformer 根本不读它（只挡改名）。
+#
+#   处置不是降级别，而是构建管线里的 **privatizeMixinJunk** 这一道工序
+#   （tools/obf-patch/MixinJunkFixer.java，插在 V2 与常量池重建之间）：
+#   它把「V2 处理前不存在、处理后出现」的 static 非 private 方法改成 private static。
+#   Mixin 的判定是 isStatic && !isPrivate，改成 private 即放行；
+#   花指令方法只在**同一个类内部**被调用，private 不影响。
+#   **删掉那道工序 = 启动崩溃。**
+enableJunk: true
+# ⚠️ 已从 5/2000 **回落到 3/200**（本轮实测踩坑，别再往上调）：
+#   maxJunkOneClass=2000 会把方法撑破 JVM 的 64KB 上限，V2 直接抛
+#       org.objectweb.asm.MethodTooLargeException: Method too large: ...<clinit>()V
+#   更糟的是花指令是**随机生成**的 —— 同样的配置这一轮没事、下一轮就崩，
+#   而崩溃时会留下**残缺 jar（实测 238/744 个类）且不报错**，一路流到成品里。
+#   200 是项目原本就在用的值；要再往上加，必须每轮都确认
+#   "all classes" 与输入一致（privatizeMixinJunk 里已加这道校验，不一致会直接失败）。
+junkLevel: 3
+maxJunkOneClass: 200
+
+showAllMainMethods: false
+# 保留临时文件：调试工具本身时才开
+keepTempFile: false
+
+# ============================================================================
+#  已知残留（实测发现，工具修不了，要改源码才能堵）
+# ============================================================================
+#  `static final String` 的**编译期常量**会在 class 里留下 ConstantValue 属性，
+#  2.0.1 只加密了**方法体里的 ldc 使用点**，没有清掉这个属性。实测 AuthConfig：
+#      #4 = String hblt.cyeidc.cn            ← 明文，仍可用 strings 直接读出
+#      #3 = String 58d4bd229e99a046a1c422167a5f8d3b   ← 明文令牌
+#      #34 = Utf8 SERVER_TOKEN / #31 = Utf8 SERVER_HOST  ← 字段名也在
+#  也就是说**授权服地址与传输令牌仍然以明文留在常量池里**。
+#  指令流确实被加密了（`ldc` 的都是密文，运行时解密正常，已实测：
+#  molVmPkUU91pQIfzEc8v3A== → hblt.cyeidc.cn），所以**功能没问题，但泄露没堵住**。
+#  要彻底堵：把这类字段的 `final` 去掉（`public static String SERVER_HOST = "...";`），
+#  javac 就不会生成 ConstantValue，初始化改走 <clinit> 的 ldc → 会被本工具加密。
+#  这是源码改动，涉及授权配置，需业主确认后再做。

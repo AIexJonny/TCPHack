@@ -1,0 +1,60 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Hardened Windows Sandbox profile for running untrusted Minecraft-client JARs.
+  Chinese notes: see README.md next to this file.
+
+  Design rules:
+    * No networking      -> samples cannot reach their C2 / Discord webhook / exfil endpoint.
+    * No clipboard       -> nothing can be pasted in or copied out automatically.
+    * No camera / mic    -> defeats hardware enumeration + capture payloads.
+    * ProtectedClient    -> reduces the escape surface.
+    * Read-only mounts   -> the guest can read the sample, but cannot write back to the host.
+    * No vGPU            -> no GPU passthrough.
+
+  Keep this file pure ASCII: a wrong encoding makes Windows Sandbox fail with an
+  unhelpful error.
+-->
+<Configuration>
+
+  <!-- Kill all network access. A token stealer with network is a loaded gun. -->
+  <Networking>Disable</Networking>
+
+  <!-- No clipboard channel in either direction. -->
+  <ClipboardRedirection>Disable</ClipboardRedirection>
+
+  <!-- No printer redirection. -->
+  <PrinterRedirection>Disable</PrinterRedirection>
+
+  <!-- No webcam, no microphone. -->
+  <VideoInput>Disable</VideoInput>
+  <AudioInput>Disable</AudioInput>
+
+  <!-- Run the session with the protected client token. -->
+  <ProtectedClient>Enable</ProtectedClient>
+
+  <!-- Do not hand the guest the GPU. -->
+  <vGPU>Disable</vGPU>
+
+  <!-- Cap guest RAM so a fork/memory bomb cannot squeeze the host. -->
+  <MemoryInMB>4096</MemoryInMB>
+
+  <MappedFolders>
+    <!-- Samples come in read-only: drop files in the host samples folder. -->
+    <MappedFolder>
+      <HostFolder>F:\TCPHack\sandbox\samples</HostFolder>
+      <SandboxFolder>C:\samples</SandboxFolder>
+      <ReadOnly>true</ReadOnly>
+    </MappedFolder>
+    <!-- Tooling (portable JRE, jadx, etc.) also read-only. -->
+    <MappedFolder>
+      <HostFolder>F:\TCPHack\sandbox\tools</HostFolder>
+      <SandboxFolder>C:\tools</SandboxFolder>
+      <ReadOnly>true</ReadOnly>
+    </MappedFolder>
+  </MappedFolders>
+
+  <LogonCommand>
+    <Command>cmd.exe /c start "" "C:\samples"</Command>
+  </LogonCommand>
+
+</Configuration>

@@ -1,0 +1,41 @@
+# TCP Client —— DynamicIsland 云参补丁片段
+# 用途：把下面这些行并入服务端下发的「云参/官方配置」，否则云参用户看到的还是旧的乳白岛。
+# 基准：本地 options.txt，2026-10-05 10:57（UTC）
+# 关键三项：LiquidGlass=true / GlassTint=1315870(#14141E) / GlassOpacity=20.0
+
+DynamicIsland_Key:-1
+DynamicIsland_Key_hold:false
+DynamicIsland_Drawn:true
+DynamicIsland_Font:true
+DynamicIsland_Anchor:Center
+DynamicIsland_XOffset:0.0
+DynamicIsland_YOffset:6.0
+DynamicIsland_Height:26.0
+DynamicIsland_Particles:true
+DynamicIsland_Aurora:true
+DynamicIsland_BorderFlow:true
+DynamicIsland_IdleInfo:true
+DynamicIsland_InfoFPS:true
+DynamicIsland_InfoPing:true
+DynamicIsland_InfoTPS:true
+DynamicIsland_InfoName:true
+DynamicIsland_InfoTime:false
+DynamicIsland_LiquidGlass:true
+DynamicIsland_GlassTint:1315870
+DynamicIsland_GlassTintRainbow:false
+DynamicIsland_GlassOpacity:20.0
+DynamicIsland_Glow:true
+DynamicIsland_Blur:true
+DynamicIsland_BlurRadius:8.0
+DynamicIsland_BlurType:Box
+DynamicIsland_ThemeColor:-30040
+DynamicIsland_ThemeColorRainbow:false
+DynamicIsland_BackgroundColor:-703984880
+DynamicIsland_BackgroundColorRainbow:false
+DynamicIsland_CardToggle:false
+DynamicIsland_CardChat:false
+DynamicIsland_CardHealth:false
+DynamicIsland_HealthThreshold:8.0
+DynamicIsland_CardCombat:false
+DynamicIsland_CardText:false
+DynamicIsland_state:true

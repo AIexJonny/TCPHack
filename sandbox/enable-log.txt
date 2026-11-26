@@ -1,0 +1,6 @@
+﻿WINDIR=C:\WINDOWS
+18:58:16  elevated=True
+18:58:16  calling Enable-WindowsOptionalFeature ...
+18:58:36  FAIL COMException: 组件存储已损坏。
+
+18:58:36  DONE

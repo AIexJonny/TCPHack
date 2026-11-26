@@ -1,0 +1,84 @@
+.gradle/
+.idea/
+*.iml
+*.ipr
+*.iws
+
+# 构建产物不入库（原先 build/ 被跟踪，导致每次编译都产生噪声 diff）
+build/
+
+
+run/
+out/
+logs/
+log/
+*.log
+*.bak
+*.tmp
+*.orig
+*.rej
+build_log.txt
+mappings.tiny
+
+.vscode/
+.classpath
+.project
+.settings/
+
+.DS_Store
+Thumbs.db
+Desktop.ini
+
+hs_err_pid*
+replay_pid*
+*.hprof
+*.jfr
+
+src_backup/
+skid/
+other/
+
+# ===== 参考项目源码（只读参照，**不入库**）=====
+# WaveXinAddon 等第三方源码放在这里作为实现参照（见 docs/开发进度.md 的「重要约定与陷阱」）。
+# 它自带 LICENSE / 构建文件，混进本仓库既误导接手者、也有许可与体积问题。
+# 明确写进 .gitignore，避免有人 git add -A 时把整包提交进去。
+参考项目源码/
+
+# ===== 授权系统：密钥与运行时数据（不可提交） =====
+# secrets.properties 里是 authToken 与 bypassKey，泄露任意一个都等于交出访问权限
+server/data/secrets.properties
+server/data/audit.log
+server/data/attempts.txt
+server/data/activation_codes_export.txt
+server/data/*.tmp
+server/data/backup/
+# 构建产物：server/ 是独立 javac 工程，产物同样不入库
+server/bin/
+server/build/
+server/test/out/
+# 坐标空间测试脚本的编译产物
+tools/coord-test/out/
+# JAR 产物可按需提交；默认不入库，需要分发时用 git add -f server/AuthServer.jar
+server/*.jar
+# 客户端侧的令牌与指纹
+run/tcp/auth.properties
+run/tcp/Nexus.hwid
+# 恢复过程的临时文件
+.recover/
+
+# 混淆器运行日志与 jar 备份（打包/试混淆留下的可再生成物）
+ZKM_log.txt
+server/*.jar.bak-*
+server/*.old.jar*
+
+# ===== DangoMusic 兼容层：第三方研究产物不入库 =====
+# 只保留自写的探针 / 行为测试源码，第三方 jar、反编译 class、API 响应与编译输出都不提交
+sandbox/dango.jar
+sandbox/dango/
+sandbox/dangocls/
+sandbox/dango_*.json
+sandbox/DynamicIslandModule.kt
+sandbox/compat-test/out/
+
+# WorkBuddy 项目会话数据（本地记忆/日志，不入库，也不要删除）
+.workbuddy-ai/

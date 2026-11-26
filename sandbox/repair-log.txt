@@ -1,0 +1,33 @@
+﻿=== REPAIR START ===
+19:17:51  STEP 1/3  DISM /Online /Cleanup-Image /RestoreHealth  (may take 10-30 min)
+19:17:59  BOOTSTRAP  task LastRunTime=10/10/2026 19:17:48  LastTaskResult=267009
+19:17:59  BOOTSTRAP  bootstrap done, exiting (task keeps running independently)
+19:24:35  UNBLOCK  scheduled task stopped + unregistered
+19:24:41  UNBLOCK  DISM remaining after kill: none
+19:24:41  UNBLOCK  pending.xml exists = False
+19:24:41  UNBLOCK  --- compact /q on target dir ---
+19:24:41  UNBLOCK  列出 C:\WINDOWS\WinSxS\amd64_userexperience-lkg_31bf3856ad364e35_10.0.26100.1742_none_3c72368675eae921\
+ 新加到此目录的文件将得到压缩。
+
+
+ 列出 C:\WINDOWS\WinSxS\amd64_userexperience-lkg_31bf3856ad364e35_10.0.26100.1742_none_3c72368675eae921\LKG.AccountsService\
+ 新加到此目录的文件将得到压缩。
+
+
+ 列出 C:\WINDOWS\WinSxS\amd64_userexperience-lkg_31bf3856ad364e35_10.0.26100.1742_none_3c72368675eae921\LKG.AccountsService\Assets\
+ 新加到此目录的文件将得到压缩。
+
+
+ 列出 C:\WINDOWS\WinSxS\amd64_userexperience-lkg_31bf3856ad364e35_10.0.26100.1742_none_3c72368675eae921\LKG.IrisService\
+ 新加到此目录的文件将得到压缩。
+
+
+ 列出 C:\WINDOWS\WinSxS\amd64_userexperience-lkg_31bf3856ad364e35_10.0.26100.1742_none_3c72368675eae921\LKG.IrisService\Assets\
+ 新加到此目录的文件将得到压缩。
+
+
+ 列出 C:\WINDOWS\WinSxS\amd64_userexperience-lkg_31bf3856ad364e35_10.0.26100.1742_none_3c72368675eae921\LKG.Search\
+ 新加到此目录的文件将得到压缩。
+19:24:41  UNBLOCK  compactos: 系统处于压缩状态。它将保持此状态，除非
+管理员更改它。
+19:24:41  UNBLOCK  UNBLOCK DONE

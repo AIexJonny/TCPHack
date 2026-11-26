@@ -1,0 +1,16 @@
+// 反编译来源：CFR 0.152
+package team.tcp.api.events.impl;
+
+public class AmbientOcclusionEvent {
+    private static final AmbientOcclusionEvent INSTANCE = new AmbientOcclusionEvent();
+    public float lightLevel = -1.0f;
+
+    private AmbientOcclusionEvent() {
+    }
+
+    public static AmbientOcclusionEvent get() {
+        AmbientOcclusionEvent.INSTANCE.lightLevel = -1.0f;
+        return INSTANCE;
+    }
+}
+

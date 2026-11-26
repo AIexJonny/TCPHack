@@ -1,0 +1,10 @@
+// tools/print-classpath.gradle  ——  仅用于导出 ZKM 需要的 classpath，不修改项目构建
+allprojects {
+    tasks.register('zkmPrintClasspath') {
+        doLast {
+            def cp = project.configurations.findByName('compileClasspath')
+            if (cp == null) { return }
+            cp.files.each { println(it.absolutePath) }
+        }
+    }
+}
